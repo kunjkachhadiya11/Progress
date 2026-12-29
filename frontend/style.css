@@ -1,0 +1,27 @@
+* { box-sizing: border-box; }
+body { margin: 0; background: #10141d; color: #e8edf6; font: 16px/1.5 system-ui, sans-serif; }
+header { padding: 18px 5%; border-bottom: 1px solid #303848; display: flex; justify-content: space-between; align-items: center; }
+.brand { font-weight: 700; font-size: 1.15rem; }
+.tag, .eyebrow { color: #a5b8ff; font-size: .8rem; letter-spacing: .08em; }
+main { max-width: 1200px; padding: 36px 24px 64px; margin: auto; }
+h1 { font-size: clamp(2rem, 4vw, 3.2rem); line-height: 1.15; margin: 10px 0; }
+h2 { font-size: 1.2rem; margin: 0 0 16px; }
+.intro p, .hint, #status, small { color: #abb8cc; }
+.workspace { display: grid; grid-template-columns: minmax(240px, 1fr) minmax(320px, 1.7fr); gap: 20px; margin-top: 28px; }
+.panel { background: #1a202c; border: 1px solid #303848; border-radius: 16px; padding: 22px; min-width: 0; }
+.upload { display: block; border: 1px dashed #7787aa; border-radius: 10px; padding: 22px; cursor: pointer; }
+small { display: block; margin-top: 4px; }
+input { width: 100%; margin: 12px 0; color: #abb8cc; }
+#preview { display: block; width: 100%; max-height: 300px; object-fit: contain; border-radius: 8px; margin: 12px 0; }
+[hidden] { display: none !important; }
+button, .download { border: 0; border-radius: 8px; padding: 11px 16px; font: inherit; font-weight: 600; cursor: pointer; background: #a5b8ff; color: #111827; }
+button:disabled { opacity: .5; cursor: default; }
+#generate { width: 100%; margin-top: 12px; }
+.secondary { background: #303848; color: #e8edf6; font-size: .85rem; }
+.viewer-heading { display: flex; align-items: baseline; justify-content: space-between; }
+#viewer { height: clamp(300px, 42vw, 490px); background: #111722; border-radius: 10px; overflow: hidden; position: relative; display: grid; place-items: center; }
+#viewer canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+#placeholder, .hint { color: #abb8cc; text-align: center; }
+.download { display: inline-block; text-decoration: none; }
+:focus-visible { outline: 2px solid #c2ceff; outline-offset: 3px; }
+@media(max-width: 760px) { .workspace { grid-template-columns: 1fr; } .tag { display: none; } }

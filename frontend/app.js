@@ -1,0 +1,135 @@
+const file = document.querySelector("#file");
+const preview = document.querySelector("#preview");
+const generate = document.querySelector("#generate");
+const status = document.querySelector("#status");
+const download = document.querySelector("#download");
+const reset = document.querySelector("#reset");
+let previewURL, viewer, model, home;
+
+function message(text) { status.textContent = text; }
+file.addEventListener("change", () => {
+  if (previewURL) URL.revokeObjectURL(previewURL);
+  const selected = file.files[0];
+  preview.hidden = true;
+  generate.disabled = true;
+  if (!selected) { message("Select an image to begin."); return; }
+  if (!["image/jpeg", "image/png"].includes(selected.type) || selected.size > 10 * 1024 * 1024) {
+    message("Choose a JPEG or PNG smaller than 10 MiB."); return;
+  }
+  previewURL = URL.createObjectURL(selected);
+  preview.src = previewURL;
+  preview.hidden = false;
+  generate.disabled = false;
+  message("Ready to generate.");
+});
+
+async function initViewer() {
+  if (viewer) return viewer;
+  const THREE = await import("three");
+  const { OrbitControls } = await import("three/addons/controls/OrbitControls.js");
+  const { GLTFLoader } = await import("three/addons/loaders/GLTFLoader.js");
+  const element = document.querySelector("#viewer");
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x111722);
+  const camera = new THREE.PerspectiveCamera(45, 1, 0.01, 10000);
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  element.appendChild(renderer.domElement);
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x667799, 2.5));
+  const light = new THREE.DirectionalLight(0xffffff, 2);
+  light.position.set(3, 5, 4);
+  scene.add(light);
+  function resize() {
+    const { clientWidth: w, clientHeight: h } = element;
+    camera.aspect = w / Math.max(h, 1);
+    camera.updateProjectionMatrix();
+    renderer.setSize(w, h);
+  }
+  new ResizeObserver(resize).observe(element);
+  resize();
+  renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+  viewer = { THREE, scene, camera, controls, loader: new GLTFLoader() };
+  return viewer;
+}
+
+function disposeObject(object) {
+  object.traverse(child => {
+    child.geometry?.dispose();
+    if (child.material) {
+      for (const material of Array.isArray(child.material) ? child.material : [child.material]) {
+        for (const value of Object.values(material)) if (value?.isTexture) value.dispose();
+        material.dispose();
+      }
+    }
+  });
+}
+
+async function showModel(url) {
+  const v = await initViewer();
+  const gltf = await v.loader.loadAsync(url);
+  if (model) { v.scene.remove(model); disposeObject(model); }
+  model = gltf.scene;
+  v.scene.add(model);
+  const box = new v.THREE.Box3().setFromObject(model);
+  const center = box.getCenter(new v.THREE.Vector3());
+  const size = box.getSize(new v.THREE.Vector3()).length() || 1;
+  home = { center, position: center.clone().add(new v.THREE.Vector3(1, .7, 1).normalize().multiplyScalar(size * 1.5)) };
+  resetView();
+  document.querySelector("#placeholder").hidden = true;
+  reset.disabled = false;
+}
+
+function resetView() {
+  if (!viewer || !home) return;
+  viewer.camera.position.copy(home.position);
+  viewer.controls.target.copy(home.center);
+  viewer.controls.update();
+}
+reset.addEventListener("click", resetView);
+
+async function jsonRequest(url, options) {
+  const response = await fetch(url, options);
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(typeof body.detail === "string" ? body.detail : "Request failed (" + response.status + ")");
+  }
+  return response.json();
+}
+
+generate.addEventListener("click", async () => {
+  if (!file.files[0]) return;
+  generate.disabled = true;
+  file.disabled = true;
+  download.hidden = true;
+  message("Submitting image…");
+  try {
+    const body = new FormData();
+    body.append("file", file.files[0]);
+    const job = await jsonRequest("/v1/jobs", { method: "POST", body });
+    while (true) {
+      const state = await jsonRequest(job.status_url);
+      message("Job " + state.status + " · " + job.job_id);
+      if (state.status === "failed") throw new Error(state.error || "Generation failed");
+      if (state.status === "completed") {
+        download.href = state.download_url;
+        download.download = "mesh.glb";
+        download.hidden = false;
+        try {
+          await showModel(state.download_url);
+          message("Model ready.");
+        } catch (error) {
+          message("Model is ready to download. Preview could not load: " + error.message);
+        }
+        break;
+      }
+      await new Promise(resolve => setTimeout(resolve, 2000));
+    }
+  } catch (error) {
+    message("Error: " + error.message);
+  } finally {
+    file.disabled = false;
+    generate.disabled = false;
+  }
+});
