@@ -9,6 +9,7 @@ from pathlib import Path
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from PIL import Image, ImageOps
+from backend.vision import analyze
 from backend.view_checks import check_distinct
 from backend.model_config import configure_model
 from backend.jobs import Jobs, ModelNotConfigured
@@ -53,6 +54,24 @@ def read_image(file):
         raise HTTPException(400, "Expected a valid JPEG or PNG up to 20 megapixels")
 
 
+@app.post("/v1/analyze")
+def analyze_image(file: UploadFile = File(...)):
+    data = file.file.read(MAX_BYTES + 1)
+    if len(data) > MAX_BYTES:
+        raise HTTPException(413, "Image exceeds 10 MiB")
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            if image.format not in ("JPEG", "PNG") or image.width * image.height > 20_000_000:
+                raise ValueError()
+            image.load()
+    except Exception:
+        raise HTTPException(400, "Expected a valid JPEG or PNG")
+    try:
+        return analyze(data)
+    except RuntimeError as error:
+        raise HTTPException(503, str(error))
+
+
 @app.post("/v1/dice", status_code=202)
 def dice():
     job_id = app.state.jobs.submit(b"", kind="dice")
@@ -61,7 +80,7 @@ def dice():
 
 @app.post("/v1/jobs", status_code=202)
 def submit(file: UploadFile = File(...), mode: str = Form("single"),
-           right: UploadFile | None = File(None), top: UploadFile | None = File(None), quality: str = Form("balanced")):
+           right: UploadFile | None = File(None), top: UploadFile | None = File(None), quality: str = Form("balanced"), description: str = Form("")):
     if quality not in ("preview", "balanced", "detailed"):
         raise HTTPException(400, "Unknown quality")
     if mode not in ("single", "multiview"):
@@ -77,7 +96,7 @@ def submit(file: UploadFile = File(...), mode: str = Form("single"),
             check_distinct({"front": front, **views})
         except ValueError as error:
             raise HTTPException(400, str(error))
-    job_id = app.state.jobs.submit(front, views, quality)
+    job_id = app.state.jobs.submit(front, views, quality, description=description[:8000])
     return {"job_id": job_id, "status": "queued", "status_url": f"/v1/jobs/{job_id}"}
 
 

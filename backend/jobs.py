@@ -40,10 +40,12 @@ class Jobs:
         finally:
             connection.close()
 
-    def submit(self, data, views=None, quality="balanced", kind="image"):
+    def submit(self, data, views=None, quality="balanced", kind="image", description=""):
         job_id = uuid.uuid4().hex
         folder = self.root / job_id
         folder.mkdir()
+        if description:
+            (folder / "description.txt").write_text(description[:8000], encoding="utf-8")
         (folder / "input.png").write_bytes(data)
         if kind == "dice":
             (folder / "dice.flag").touch()

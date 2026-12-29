@@ -39,3 +39,9 @@ Three-view mode now samples continuous silhouette distance fields, applies light
 Choose Preview (96), Balanced (192) or Detailed (256) for the mesh grid. Higher detail increases memory and runtime and cannot recover missing surface information. Color is stored as vertex colors, and unseen sides use an approximation.
 
 Use matching orthographic views for best results. This is a visual hull, so concavities and exact dice markings remain limitations. Synthetic mesh export and existing unit tests passed. Real multi-view quality still needs evaluation with correctly aligned photographs.
+
+## Local object analysis
+
+Install and start [Ollama](https://ollama.com/download/windows), then run `ollama pull moondream`. In the website select a source image and click **Analyze object · local AI**. Review the editable JSON description before generation.
+
+Analysis runs through Ollama on localhost. Descriptions are saved in the job folder as notes. TripoSR does not consume text prompts, so these notes do not change its geometry. Dice Generator remains a separate explicit choice.

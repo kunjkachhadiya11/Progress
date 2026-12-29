@@ -8,8 +8,13 @@ let previewURL, viewer, model, home;
 const mode = document.querySelector("#mode");
 const right = document.querySelector("#right");
 const top = document.querySelector("#top");
+const analyzeButton = document.querySelector("#analyze");
+const analysisPanel = document.querySelector("#analysis-panel");
+const description = document.querySelector("#description");
 function updateReady() {
   const valid = f => f && ["image/jpeg", "image/png"].includes(f.type) && f.size <= 10 * 1024 * 1024;
+  analyzeButton.hidden = mode.value === "dice";
+  analyzeButton.disabled = !valid(file.files[0]);
   if (mode.value === "dice") { generate.disabled = false; return; }
   generate.disabled = !valid(file.files[0]) || (mode.value === "multiview" && (!valid(right.files[0]) || !valid(top.files[0])));
 }
@@ -30,6 +35,8 @@ top.addEventListener("change", updateReady);
 
 function message(text) { status.textContent = text; }
 file.addEventListener("change", () => {
+  analysisPanel.hidden = true;
+  description.value = "";
   if (previewURL) URL.revokeObjectURL(previewURL);
   const selected = file.files[0];
   preview.hidden = true;
@@ -121,6 +128,27 @@ function resetView() {
 }
 reset.addEventListener("click", resetView);
 
+analyzeButton.addEventListener("click", async () => {
+  if (!file.files[0]) return;
+  const selected = file.files[0];
+  analyzeButton.disabled = true;
+  file.disabled = mode.disabled = generate.disabled = true;
+  message("Analyzing locally with Moondream…");
+  try {
+    const body = new FormData();
+    body.append("file", selected);
+    const result = await jsonRequest("/v1/analyze", { method: "POST", body });
+    description.value = JSON.stringify(result, null, 2);
+    analysisPanel.hidden = false;
+    message("Analysis ready. Review and edit the description.");
+  } catch (error) {
+    message("Analysis failed: " + error.message);
+  } finally {
+    file.disabled = mode.disabled = false;
+    updateReady();
+  }
+});
+
 async function jsonRequest(url, options) {
   const response = await fetch(url, options);
   if (!response.ok) {
@@ -140,6 +168,7 @@ generate.addEventListener("click", async () => {
     const body = new FormData();
     if (mode.value !== "dice") body.append("file", file.files[0]);
     body.append("mode", mode.value);
+    if (!analysisPanel.hidden) body.append("description", description.value);
     if (mode.value === "multiview") {
       body.append("quality", document.querySelector("#quality").value);
       body.append("right", right.files[0]);

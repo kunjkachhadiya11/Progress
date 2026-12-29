@@ -11,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 from PIL import Image, ImageOps
+from backend.vision import analyze
 from backend.view_checks import check_distinct
 from backend.model_config import configure_model
 from backend.jobs import Jobs, ModelNotConfigured
@@ -86,6 +87,27 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json(404, {"detail": "Not found"})
 
     def do_POST(self):
+        if urlsplit(self.path).path == "/v1/analyze":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 0 < length <= MAX_BODY:
+                    return self.send_json(413, {"detail": "Upload too large or empty"})
+                prefix = ("Content-Type: " + self.headers.get("Content-Type", "") + "\r\nMIME-Version: 1.0\r\n\r\n").encode()
+                message = BytesParser(policy=default).parsebytes(prefix + self.rfile.read(length))
+                part = next(p for p in message.iter_parts() if p.get_param("name", header="content-disposition") == "file")
+                data = part.get_payload(decode=True)
+                if len(data) > 10 * 1024 * 1024:
+                    return self.send_json(413, {"detail": "Image exceeds 10 MiB"})
+                with Image.open(io.BytesIO(data)) as image:
+                    if image.format not in ("JPEG", "PNG") or image.width * image.height > 20_000_000:
+                        raise ValueError("Invalid image")
+                    image.load()
+            except Exception:
+                return self.send_json(400, {"detail": "Expected a valid JPEG or PNG"})
+            try:
+                return self.send_json(200, analyze(data))
+            except RuntimeError as error:
+                return self.send_json(503, {"detail": str(error)})
         if urlsplit(self.path).path == "/v1/dice":
             job_id = self.server.jobs.submit(b"", kind="dice")
             return self.send_json(202, {"job_id": job_id, "status": "queued", "status_url": "/v1/jobs/" + job_id})
@@ -131,7 +153,9 @@ class Handler(BaseHTTPRequestHandler):
                 check_distinct({"front": buffer.getvalue(), **views})
             except ValueError as error:
                 return self.send_json(400, {"detail": str(error)})
-        job_id = self.server.jobs.submit(buffer.getvalue(), views, quality)
+        description = parts.get("description", b"").decode("utf-8", errors="replace")[:8000
+        ]
+        job_id = self.server.jobs.submit(buffer.getvalue(), views, quality, description=description)
         self.send_json(202, {"job_id": job_id, "status": "queued", "status_url": "/v1/jobs/" + job_id})
 
 

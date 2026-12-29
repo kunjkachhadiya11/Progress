@@ -25,3 +25,5 @@ button:disabled { opacity: .5; cursor: default; }
 .download { display: inline-block; text-decoration: none; }
 :focus-visible { outline: 2px solid #c2ceff; outline-offset: 3px; }
 @media(max-width: 760px) { .workspace { grid-template-columns: 1fr; } .tag { display: none; } }
+textarea { width: 100%; margin: 8px 0; background: #111722; color: #e8edf6; border: 1px solid #7787aa; border-radius: 8px; padding: 10px; font: inherit; }
+#analyze { margin-top: 12px; }
