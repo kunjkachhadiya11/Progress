@@ -6,9 +6,10 @@ import sys
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from PIL import Image, ImageOps
+from backend.view_checks import check_distinct
 from backend.model_config import configure_model
 from backend.jobs import Jobs, ModelNotConfigured
 
@@ -17,16 +18,7 @@ configure_model()
 MAX_BYTES = 10 * 1024 * 1024
 
 
-def run_model(source, output):
-    if not all(os.environ.get(k) for k in ("TRIPOSR_DIR", "TRIPOSR_PYTHON", "TRIPOSR_CHECKPOINT")):
-        raise ModelNotConfigured("Configure TripoSR first")
-    command = [sys.executable, "-m", "ml.pipeline", str(source),
-               "--triposr-dir", os.environ["TRIPOSR_DIR"],
-               "--python", os.environ["TRIPOSR_PYTHON"],
-               "--checkpoint", os.environ["TRIPOSR_CHECKPOINT"],
-               "--device", os.environ.get("TRIPOSR_DEVICE", "cpu"),
-               "--output", str(output)]
-    subprocess.run(command, check=True, timeout=3600)
+from backend.local_server import run_model
 
 
 @asynccontextmanager
@@ -45,8 +37,7 @@ def health():
             ("TRIPOSR_DIR", "TRIPOSR_PYTHON", "TRIPOSR_CHECKPOINT"))}
 
 
-@app.post("/v1/jobs", status_code=202)
-def submit(file: UploadFile = File(...)):
+def read_image(file):
     data = file.file.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
         raise HTTPException(413, "Image exceeds 10 MiB")
@@ -55,12 +46,38 @@ def submit(file: UploadFile = File(...)):
             if image.format not in ("JPEG", "PNG") or image.width * image.height > 20_000_000:
                 raise ValueError("Unsupported image")
             image.load()
-            image = ImageOps.exif_transpose(image).convert("RGBA")
             buffer = io.BytesIO()
-            image.save(buffer, format="PNG")
+            ImageOps.exif_transpose(image).convert("RGBA").save(buffer, format="PNG")
+            return buffer.getvalue()
     except Exception:
         raise HTTPException(400, "Expected a valid JPEG or PNG up to 20 megapixels")
-    job_id = app.state.jobs.submit(buffer.getvalue())
+
+
+@app.post("/v1/dice", status_code=202)
+def dice():
+    job_id = app.state.jobs.submit(b"", kind="dice")
+    return {"job_id": job_id, "status": "queued", "status_url": f"/v1/jobs/{job_id}"}
+
+
+@app.post("/v1/jobs", status_code=202)
+def submit(file: UploadFile = File(...), mode: str = Form("single"),
+           right: UploadFile | None = File(None), top: UploadFile | None = File(None), quality: str = Form("balanced")):
+    if quality not in ("preview", "balanced", "detailed"):
+        raise HTTPException(400, "Unknown quality")
+    if mode not in ("single", "multiview"):
+        raise HTTPException(400, "Unknown reconstruction mode")
+    views = {}
+    if mode == "multiview":
+        if right is None or top is None:
+            raise HTTPException(400, "Right and top views are required")
+        views = {"right": read_image(right), "top": read_image(top)}
+    front = read_image(file)
+    if views:
+        try:
+            check_distinct({"front": front, **views})
+        except ValueError as error:
+            raise HTTPException(400, str(error))
+    job_id = app.state.jobs.submit(front, views, quality)
     return {"job_id": job_id, "status": "queued", "status_url": f"/v1/jobs/{job_id}"}
 
 

@@ -40,3 +40,9 @@ The output directory must be new. Expected files include `normalized.png`, `resu
 - [ ] Run real inference with pinned checkpoint.
 - [ ] Independently validate and visually inspect generated GLB.
 - [ ] Record hardware, actual device, peak memory and benchmark results.
+
+## Single-image mesh refinement
+
+The TripoSR pipeline attempts conservative post-processing after export. It removes very small disconnected components and applies four Taubin smoothing iterations. Vertex colors are retained where supported by the mesh loader. If refinement fails, the original validated GLB is retained and the run report records the skip.
+
+This can reduce noise. It cannot reconstruct unseen details and may remove very small legitimate pieces or soften sharp features. Use a sharp original photo with a plain background. For important geometry, compare the result with the original mesh and use calibrated multi-view capture.

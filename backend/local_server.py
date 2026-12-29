@@ -11,19 +11,36 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 from PIL import Image, ImageOps
+from backend.view_checks import check_distinct
 from backend.model_config import configure_model
 from backend.jobs import Jobs, ModelNotConfigured
 
 configure_model()
 
 ROOT = Path(__file__).resolve().parent.parent
-MAX_BODY = 11 * 1024 * 1024
+MAX_BODY = 31 * 1024 * 1024
 
 
 def run_model(source, output):
+    if (source.parent / "dice.flag").exists():
+        python = os.environ.get("TRIPOSR_PYTHON", sys.executable)
+        subprocess.run([python, "-B", "-m", "ml.dice",
+                        str((output / "result" / "0" / "mesh.glb").resolve())],
+                       cwd=ROOT, check=True, timeout=300)
+        return
     required = ("TRIPOSR_DIR", "TRIPOSR_PYTHON", "TRIPOSR_CHECKPOINT")
     if not all(os.environ.get(key) for key in required):
         raise ModelNotConfigured("Configure TripoSR first")
+    right, top = source.parent / "right.png", source.parent / "top.png"
+    if right.is_file() and top.is_file():
+        output_mesh = output / "result" / "0" / "mesh.glb"
+        options = source.parent / "options.json"
+        quality = json.loads(options.read_text(encoding="utf-8")).get("quality", "balanced") if options.exists() else "balanced"
+        resolution = {"preview": 96, "balanced": 192, "detailed": 256}.get(quality, 192)
+        subprocess.run([os.environ["TRIPOSR_PYTHON"], "-B", "-m", "ml.visual_hull",
+                        str(source.resolve()), str(right.resolve()), str(top.resolve()),
+                        str(output_mesh.resolve()), "--resolution", str(resolution)], cwd=ROOT, check=True, timeout=3600)
+        return
     subprocess.run([sys.executable, "-B", "-m", "ml.pipeline", str(source),
                     "--triposr-dir", os.environ["TRIPOSR_DIR"],
                     "--python", os.environ["TRIPOSR_PYTHON"],
@@ -69,6 +86,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json(404, {"detail": "Not found"})
 
     def do_POST(self):
+        if urlsplit(self.path).path == "/v1/dice":
+            job_id = self.server.jobs.submit(b"", kind="dice")
+            return self.send_json(202, {"job_id": job_id, "status": "queued", "status_url": "/v1/jobs/" + job_id})
         if urlsplit(self.path).path != "/v1/jobs":
             return self.send_json(404, {"detail": "Not found"})
         try:
@@ -77,8 +97,25 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(413, {"detail": "Upload too large or empty"})
             prefix = ("Content-Type: " + self.headers.get("Content-Type", "") + "\r\nMIME-Version: 1.0\r\n\r\n").encode()
             message = BytesParser(policy=default).parsebytes(prefix + self.rfile.read(length))
-            part = next(p for p in message.iter_parts() if p.get_param("name", header="content-disposition") == "file")
-            data = part.get_payload(decode=True)
+            parts = {p.get_param("name", header="content-disposition"): p.get_payload(decode=True)
+                     for p in message.iter_parts()}
+            data = parts["file"]
+            views = {}
+            quality = parts.get("quality", b"balanced").decode("ascii")
+            if quality not in ("preview", "balanced", "detailed"):
+                raise ValueError("Unknown quality")
+            if "mode" in parts and parts["mode"] == b"multiview":
+                for name in ("right", "top"):
+                    raw = parts[name]
+                    if len(raw) > 10 * 1024 * 1024:
+                        raise ValueError("Image too large")
+                    with Image.open(io.BytesIO(raw)) as view:
+                        if view.format not in ("JPEG", "PNG") or view.width * view.height > 20_000_000:
+                            raise ValueError("Invalid view")
+                        view.load()
+                        buf = io.BytesIO()
+                        ImageOps.exif_transpose(view).convert("RGBA").save(buf, format="PNG")
+                        views[name] = buf.getvalue()
             if len(data) > 10 * 1024 * 1024:
                 return self.send_json(413, {"detail": "Image exceeds 10 MiB"})
             with Image.open(io.BytesIO(data)) as image:
@@ -89,7 +126,12 @@ class Handler(BaseHTTPRequestHandler):
                 ImageOps.exif_transpose(image).convert("RGBA").save(buffer, format="PNG")
         except Exception:
             return self.send_json(400, {"detail": "Expected a valid JPEG or PNG"})
-        job_id = self.server.jobs.submit(buffer.getvalue())
+        if views:
+            try:
+                check_distinct({"front": buffer.getvalue(), **views})
+            except ValueError as error:
+                return self.send_json(400, {"detail": str(error)})
+        job_id = self.server.jobs.submit(buffer.getvalue(), views, quality)
         self.send_json(202, {"job_id": job_id, "status": "queued", "status_url": "/v1/jobs/" + job_id})
 
 

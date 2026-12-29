@@ -1,5 +1,6 @@
 """Local SQLite job store and single-worker runner."""
 from contextlib import contextmanager
+import json
 import sqlite3
 import threading
 import uuid
@@ -39,11 +40,21 @@ class Jobs:
         finally:
             connection.close()
 
-    def submit(self, data):
+    def submit(self, data, views=None, quality="balanced", kind="image"):
         job_id = uuid.uuid4().hex
         folder = self.root / job_id
         folder.mkdir()
         (folder / "input.png").write_bytes(data)
+        if kind == "dice":
+            (folder / "dice.flag").touch()
+        for name, content in (views or {}).items():
+            if name not in ("right", "top"):
+                raise ValueError("Unexpected view")
+            (folder / (name + ".png")).write_bytes(content)
+        if views:
+            if quality not in ("preview", "balanced", "detailed"):
+                raise ValueError("Unknown quality")
+            (folder / "options.json").write_text(json.dumps({"quality": quality}), encoding="utf-8")
         now = timestamp()
         with self.connect() as connection:
             connection.execute("INSERT INTO jobs VALUES (?, 'queued', ?, ?, NULL)", (job_id, now, now))

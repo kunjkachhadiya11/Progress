@@ -5,6 +5,28 @@ const status = document.querySelector("#status");
 const download = document.querySelector("#download");
 const reset = document.querySelector("#reset");
 let previewURL, viewer, model, home;
+const mode = document.querySelector("#mode");
+const right = document.querySelector("#right");
+const top = document.querySelector("#top");
+function updateReady() {
+  const valid = f => f && ["image/jpeg", "image/png"].includes(f.type) && f.size <= 10 * 1024 * 1024;
+  if (mode.value === "dice") { generate.disabled = false; return; }
+  generate.disabled = !valid(file.files[0]) || (mode.value === "multiview" && (!valid(right.files[0]) || !valid(top.files[0])));
+}
+mode.addEventListener("change", () => {
+  const multi = mode.value === "multiview";
+  const dice = mode.value === "dice";
+  document.querySelector("#dice-help").hidden = !dice;
+  document.querySelector(".upload").hidden = dice;
+  file.hidden = dice;
+  preview.hidden = dice || !file.files[0];
+  generate.textContent = dice ? "Generate Dice" : "Generate 3D model";
+  document.querySelector("#extra-views").hidden = !multi;
+  document.querySelector("#view-help").hidden = !multi;
+  updateReady();
+});
+right.addEventListener("change", updateReady);
+top.addEventListener("change", updateReady);
 
 function message(text) { status.textContent = text; }
 file.addEventListener("change", () => {
@@ -19,8 +41,12 @@ file.addEventListener("change", () => {
   previewURL = URL.createObjectURL(selected);
   preview.src = previewURL;
   preview.hidden = false;
-  generate.disabled = false;
-  message("Ready to generate.");
+  updateReady();
+  message("Image selected.");
+  preview.onload = () => {
+    if (mode.value === "single" && Math.min(preview.naturalWidth, preview.naturalHeight) < 512)
+      message("Low-resolution image. A sharper original photo may improve shape and detail.");
+  };
 });
 
 async function initViewer() {
@@ -38,9 +64,15 @@ async function initViewer() {
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
   scene.add(new THREE.HemisphereLight(0xffffff, 0x667799, 2.5));
-  const light = new THREE.DirectionalLight(0xffffff, 2);
+  const light = new THREE.DirectionalLight(0xffffff, 1.4);
   light.position.set(3, 5, 4);
   scene.add(light);
+  const rear = new THREE.DirectionalLight(0xffffff, 1.4);
+  rear.position.set(-3, 4, -4);
+  scene.add(rear);
+  const fill = new THREE.DirectionalLight(0xffffff, 0.55);
+  fill.position.set(-4, 1, 2);
+  scene.add(fill);
   function resize() {
     const { clientWidth: w, clientHeight: h } = element;
     camera.aspect = w / Math.max(h, 1);
@@ -99,15 +131,24 @@ async function jsonRequest(url, options) {
 }
 
 generate.addEventListener("click", async () => {
-  if (!file.files[0]) return;
+  if (mode.value !== "dice" && !file.files[0]) return;
   generate.disabled = true;
   file.disabled = true;
   download.hidden = true;
   message("Submitting image…");
   try {
     const body = new FormData();
-    body.append("file", file.files[0]);
-    const job = await jsonRequest("/v1/jobs", { method: "POST", body });
+    if (mode.value !== "dice") body.append("file", file.files[0]);
+    body.append("mode", mode.value);
+    if (mode.value === "multiview") {
+      body.append("quality", document.querySelector("#quality").value);
+      body.append("right", right.files[0]);
+      body.append("top", top.files[0]);
+    }
+    mode.disabled = right.disabled = top.disabled = true;
+    const job = mode.value === "dice"
+      ? await jsonRequest("/v1/dice", { method: "POST" })
+      : await jsonRequest("/v1/jobs", { method: "POST", body });
     while (true) {
       const state = await jsonRequest(job.status_url);
       message("Job " + state.status + " · " + job.job_id);
@@ -130,6 +171,7 @@ generate.addEventListener("click", async () => {
     message("Error: " + error.message);
   } finally {
     file.disabled = false;
-    generate.disabled = false;
+    mode.disabled = right.disabled = top.disabled = false;
+    updateReady();
   }
 });

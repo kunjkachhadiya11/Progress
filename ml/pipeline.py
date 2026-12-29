@@ -66,7 +66,20 @@ def main() -> None:
         "--device", args.device, "--model-save-format", "glb",
         "--output-dir", str(output / "result")
     ], cwd=repo, check=True)
-    report = validate_glb(output / "result" / "0" / "mesh.glb")
+    mesh_path = output / "result" / "0" / "mesh.glb"
+    refined_path = mesh_path.with_name("mesh-refined.glb")
+    try:
+        refinement = subprocess.run(
+            [args.python, "-B", "-m", "ml.refine", str(mesh_path), str(refined_path)],
+            cwd=Path(__file__).resolve().parent.parent, check=True, capture_output=True, text=True)
+        validate_glb(refined_path)
+        refinement_report = json.loads(refinement.stdout)
+        refined_path.replace(mesh_path)
+    except (subprocess.SubprocessError, OSError, ValueError) as error:
+        # Keep the original generated mesh if optional refinement fails.
+        refinement_report = {"status": "skipped", "reason": type(error).__name__}
+    report = validate_glb(mesh_path)
+    report["refinement"] = refinement_report
     report.update({"elapsed_seconds": time.perf_counter() - start, "device_requested": args.device,
                    "checkpoint": str(checkpoint)})
     (output / "run.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
