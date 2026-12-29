@@ -138,7 +138,7 @@ analyzeButton.addEventListener("click", async () => {
     const body = new FormData();
     body.append("file", selected);
     const result = await jsonRequest("/v1/analyze", { method: "POST", body });
-    description.value = JSON.stringify(result, null, 2);
+    description.value = result.description || "";
     analysisPanel.hidden = false;
     message("Analysis ready. Review and edit the description.");
   } catch (error) {
