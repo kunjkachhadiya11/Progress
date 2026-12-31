@@ -9,6 +9,7 @@ from pathlib import Path
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from PIL import Image, ImageOps
+from backend.geometry_plan import create_plan, validate_plan
 from backend.vision import analyze
 from backend.view_checks import check_distinct
 from backend.model_config import configure_model
@@ -52,6 +53,26 @@ def read_image(file):
             return buffer.getvalue()
     except Exception:
         raise HTTPException(400, "Expected a valid JPEG or PNG up to 20 megapixels")
+
+
+@app.post("/v1/plan")
+def plan_description(data: dict):
+    try:
+        return create_plan(data.get("description", ""))
+    except ValueError as error:
+        raise HTTPException(400, str(error))
+    except RuntimeError as error:
+        raise HTTPException(503, str(error))
+
+
+@app.post("/v1/guided", status_code=202)
+def guided(data: dict):
+    try:
+        plan = validate_plan(data)
+    except ValueError as error:
+        raise HTTPException(400, str(error))
+    job_id = app.state.jobs.submit(b"", plan=plan)
+    return {"job_id": job_id, "status": "queued", "status_url": f"/v1/jobs/{job_id}"}
 
 
 @app.post("/v1/analyze")

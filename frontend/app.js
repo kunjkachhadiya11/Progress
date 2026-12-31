@@ -11,6 +11,10 @@ const top = document.querySelector("#top");
 const analyzeButton = document.querySelector("#analyze");
 const analysisPanel = document.querySelector("#analysis-panel");
 const description = document.querySelector("#description");
+const planPanel = document.querySelector("#plan-panel");
+const planEditor = document.querySelector("#plan");
+const makePlan = document.querySelector("#make-plan");
+const guided = document.querySelector("#guided");
 function updateReady() {
   const valid = f => f && ["image/jpeg", "image/png"].includes(f.type) && f.size <= 10 * 1024 * 1024;
   analyzeButton.hidden = mode.value === "dice";
@@ -36,6 +40,8 @@ top.addEventListener("change", updateReady);
 function message(text) { status.textContent = text; }
 file.addEventListener("change", () => {
   analysisPanel.hidden = true;
+  planPanel.hidden = true;
+  planEditor.value = "";
   description.value = "";
   if (previewURL) URL.revokeObjectURL(previewURL);
   const selected = file.files[0];
@@ -149,6 +155,34 @@ analyzeButton.addEventListener("click", async () => {
   }
 });
 
+function postJSON(url, data) {
+  return jsonRequest(url, { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(data) });
+}
+description.addEventListener("input", () => {
+  planPanel.hidden = true;
+  planEditor.value = "";
+});
+makePlan.addEventListener("click", async () => {
+  makePlan.disabled = true;
+  message("Creating geometry plan with local AI…");
+  try {
+    const plan = await postJSON("/v1/plan", {description: description.value});
+    planEditor.value = JSON.stringify(plan, null, 2);
+    planPanel.hidden = false;
+    message("Review the geometry plan before generating.");
+  } catch (error) { message("Plan failed: " + error.message); }
+  finally { makePlan.disabled = false; }
+});
+guided.addEventListener("click", async () => {
+  guided.disabled = makePlan.disabled = generate.disabled = true;
+  download.hidden = true;
+  try {
+    const job = await postJSON("/v1/guided", JSON.parse(planEditor.value));
+    await watchJob(job);
+  } catch (error) { message("Error: " + error.message); }
+  finally { guided.disabled = makePlan.disabled = false; updateReady(); }
+});
+
 async function jsonRequest(url, options) {
   const response = await fetch(url, options);
   if (!response.ok) {
@@ -158,10 +192,11 @@ async function jsonRequest(url, options) {
   return response.json();
 }
 
+
 generate.addEventListener("click", async () => {
   if (mode.value !== "dice" && !file.files[0]) return;
   generate.disabled = true;
-  file.disabled = true;
+  file.disabled = mode.disabled = right.disabled = top.disabled = true;
   download.hidden = true;
   message("Submitting image…");
   try {
@@ -174,33 +209,35 @@ generate.addEventListener("click", async () => {
       body.append("right", right.files[0]);
       body.append("top", top.files[0]);
     }
-    mode.disabled = right.disabled = top.disabled = true;
     const job = mode.value === "dice"
-      ? await jsonRequest("/v1/dice", { method: "POST" })
-      : await jsonRequest("/v1/jobs", { method: "POST", body });
-    while (true) {
-      const state = await jsonRequest(job.status_url);
-      message("Job " + state.status + " · " + job.job_id);
-      if (state.status === "failed") throw new Error(state.error || "Generation failed");
-      if (state.status === "completed") {
-        download.href = state.download_url;
-        download.download = "mesh.glb";
-        download.hidden = false;
-        try {
-          await showModel(state.download_url);
-          message("Model ready.");
-        } catch (error) {
-          message("Model is ready to download. Preview could not load: " + error.message);
-        }
-        break;
-      }
-      await new Promise(resolve => setTimeout(resolve, 2000));
-    }
+      ? await jsonRequest("/v1/dice", {method: "POST"})
+      : await jsonRequest("/v1/jobs", {method: "POST", body});
+    await watchJob(job);
   } catch (error) {
     message("Error: " + error.message);
   } finally {
-    file.disabled = false;
-    mode.disabled = right.disabled = top.disabled = false;
+    file.disabled = mode.disabled = right.disabled = top.disabled = false;
     updateReady();
   }
 });
+
+async function watchJob(job) {
+  while (true) {
+    const state = await jsonRequest(job.status_url);
+    message("Job " + state.status + " · " + job.job_id);
+    if (state.status === "failed") throw new Error(state.error || "Generation failed");
+    if (state.status === "completed") {
+      download.href = state.download_url;
+      download.download = "mesh.glb";
+      download.hidden = false;
+      try {
+        await showModel(state.download_url);
+        message("Model ready.");
+      } catch (error) {
+        message("Model is ready to download. Preview could not load: " + error.message);
+      }
+      return;
+    }
+    await new Promise(resolve => setTimeout(resolve, 2000));
+  }
+}

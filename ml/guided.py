@@ -26,6 +26,8 @@ def generate(plan, output):
             mesh = trimesh.creation.cone(radius=.5, height=1, sections=48)
             mesh.apply_translation([0,0,-.5])
             mesh.apply_scale(size)
+        angles = np.radians(part.get("rotation", [0, 0, 0]))
+        mesh.apply_transform(trimesh.transformations.euler_matrix(*angles, axes="sxyz"))
         mesh.apply_translation(part["center"])
         rgb = tuple(int(part["color"][j:j+2], 16) for j in (1,3,5))
         material = trimesh.visual.material.PBRMaterial(

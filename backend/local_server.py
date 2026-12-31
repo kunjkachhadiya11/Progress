@@ -11,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 from PIL import Image, ImageOps
+from backend.geometry_plan import create_plan, validate_plan
 from backend.vision import analyze
 from backend.view_checks import check_distinct
 from backend.model_config import configure_model
@@ -23,6 +24,13 @@ MAX_BODY = 31 * 1024 * 1024
 
 
 def run_model(source, output):
+    plan = source.parent / "plan.json"
+    if plan.exists():
+        python = os.environ.get("TRIPOSR_PYTHON", sys.executable)
+        subprocess.run([python, "-B", "-m", "ml.guided", str(plan.resolve()),
+                        str((output / "result" / "0" / "mesh.glb").resolve())],
+                       cwd=ROOT, check=True, timeout=300)
+        return
     if (source.parent / "dice.flag").exists():
         python = os.environ.get("TRIPOSR_PYTHON", sys.executable)
         subprocess.run([python, "-B", "-m", "ml.dice",
@@ -87,6 +95,22 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json(404, {"detail": "Not found"})
 
     def do_POST(self):
+        path = urlsplit(self.path).path
+        if path in ("/v1/plan", "/v1/guided"):
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 0 < length <= 16000:
+                    return self.send_json(400, {"detail": "Invalid request size"})
+                data = json.loads(self.rfile.read(length))
+                if path == "/v1/plan":
+                    return self.send_json(200, create_plan(data.get("description", "")))
+                plan = validate_plan(data)
+                job_id = self.server.jobs.submit(b"", plan=plan)
+                return self.send_json(202, {"job_id": job_id, "status": "queued", "status_url": "/v1/jobs/" + job_id})
+            except (ValueError, TypeError, AttributeError) as error:
+                return self.send_json(400, {"detail": str(error)})
+            except RuntimeError as error:
+                return self.send_json(503, {"detail": str(error)})
         if urlsplit(self.path).path == "/v1/analyze":
             try:
                 length = int(self.headers.get("Content-Length", "0"))

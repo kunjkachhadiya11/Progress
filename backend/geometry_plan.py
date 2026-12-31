@@ -23,6 +23,10 @@ def validate_plan(plan):
                 raise ValueError(key + " must contain three numbers.")
             if any(type(v) not in (float, int) or not math.isfinite(v) or abs(v) > 100 for v in values):
                 raise ValueError("Invalid " + key)
+        rotation = part.get("rotation", [0, 0, 0])
+        if (not isinstance(rotation, list) or len(rotation) != 3 or
+            any(type(v) not in (float, int) or not math.isfinite(v) or abs(v) > 360 for v in rotation)):
+            raise ValueError("Rotation must contain three angles between -360 and 360 degrees.")
         if min(part["size"]) < .01:
             raise ValueError("Part sizes must be positive.")
     return plan
@@ -32,20 +36,21 @@ def create_plan(description):
     if not isinstance(description, str) or not description.strip():
         raise ValueError("Enter an object description first.")
     schema = {
-        "type": "object", "properties": {"parts": {"type": "array", "items": {
+        "type": "object", "properties": {"parts": {"type": "array", "minItems": 1, "maxItems": 12, "items": {
             "type": "object", "properties": {
                 "shape": {"type": "string", "enum": list(SHAPES)},
                 "color": {"type": "string"},
                 "size": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
-                "center": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}},
-            "required": ["shape", "color", "size", "center"]}}},
+                "center": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
+                "rotation": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}},
+            "required": ["shape", "color", "size", "center", "rotation"]}}},
         "required": ["parts"]}
     prompt = ("Make an approximate 3D primitive assembly for the following object. "
               "Use boxes, spheres, cylinders and cones. Z is up. Each part has full XYZ size, "
-              "XYZ center and a hex RGB color. Keep the overall object about one unit tall. "
+              "XYZ center, XYZ Euler rotation in degrees, and a hex RGB color. Keep the overall object about one unit tall. "
               "Use only a few parts. Return the plan as JSON. Object description: " + description[:2000])
     payload = {"model": "llama3.2:3b", "prompt": prompt, "format": schema,
-               "stream": False, "options": {"temperature": 0, "num_predict": 1200}}
+               "stream": False, "options": {"temperature": 0, "num_predict": 800}}
     request = Request("http://127.0.0.1:11434/api/generate", data=json.dumps(payload).encode(),
                       headers={"Content-Type": "application/json"})
     try:

@@ -40,13 +40,15 @@ class Jobs:
         finally:
             connection.close()
 
-    def submit(self, data, views=None, quality="balanced", kind="image", description=""):
+    def submit(self, data, views=None, quality="balanced", kind="image", description="", plan=None):
         job_id = uuid.uuid4().hex
         folder = self.root / job_id
         folder.mkdir()
         if description:
             (folder / "description.txt").write_text(description[:8000], encoding="utf-8")
         (folder / "input.png").write_bytes(data)
+        if plan is not None:
+            (folder / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
         if kind == "dice":
             (folder / "dice.flag").touch()
         for name, content in (views or {}).items():

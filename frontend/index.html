@@ -34,7 +34,14 @@
         <div id="analysis-panel" hidden>
           <label for="description">Editable object description</label>
           <textarea id="description" rows="7"></textarea>
-          <p class="hint">Review the description. TripoSR uses the image; descriptions are saved as notes and do not directly control its geometry.</p>
+          <p class="hint">Review the description. Build a primitive plan for simple objects, or use TripoSR for complex shapes.</p>
+          <button id="make-plan" class="secondary">Create geometry plan</button>
+          <div id="plan-panel" hidden>
+            <label for="plan">Editable geometry plan</label>
+            <textarea id="plan" rows="12"></textarea>
+            <p class="hint">Sizes and centers use relative XYZ units. Rotation uses XYZ degrees. Review the parts before generating.</p>
+            <button id="guided">Generate guided model</button>
+          </div>
         </div>
         <button id="generate" disabled>Generate 3D model</button>
         <p id="status" role="status" aria-live="polite">Select an image to begin.</p>
